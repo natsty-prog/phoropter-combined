@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>פורופטר — תלת-ממד אינטראקטיבי</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:#141b28;overflow:hidden;font-family:'Segoe UI',sans-serif;color:#e2e8f0;user-select:none}
+    canvas{display:block}
+    #ui{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;
+        align-items:flex-start;padding:14px 18px;pointer-events:none;z-index:10}
+    #ui>*{pointer-events:auto}
+    h1{font-size:1.15rem;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+    .sub{font-size:.7rem;color:#4a5568;margin-top:3px}
+    .btns{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+    .btn{background:rgba(15,23,42,.85);border:1px solid #2d3748;color:#e2e8f0;
+         padding:6px 12px;border-radius:7px;cursor:pointer;font-size:.75rem;
+         backdrop-filter:blur(8px);transition:all .15s}
+    .btn:hover{background:rgba(45,55,72,.9);border-color:#4a5568}
+    .btn.active{background:rgba(99,102,241,.25);border-color:#6366f1;color:#a5b4fc}
+    #rxPanel{position:fixed;bottom:0;left:0;right:0;background:rgba(10,14,24,.92);
+             border-top:1px solid #2d3748;backdrop-filter:blur(10px);
+             padding:10px 20px;display:flex;justify-content:center;gap:40px;z-index:10}
+    .rxSide{text-align:center}
+    .rxLabel{font-size:.65rem;color:#6366f1;font-weight:700;letter-spacing:.1em;margin-bottom:4px}
+    .rxValues{display:flex;gap:16px}
+    .rxItem{text-align:center}
+    .rxName{font-size:.58rem;color:#718096;margin-bottom:2px}
+    .rxVal{font-size:1.05rem;font-weight:700;color:#e2e8f0;font-variant-numeric:tabular-nums;min-width:52px;display:block}
+    .rxVal.sph{color:#60a5fa}
+    .rxVal.cyl{color:#f87171}
+    .rxVal.axis{color:#34d399}
+    #dialHint{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+              background:rgba(10,14,24,.88);border:1px solid #2d3748;border-radius:10px;
+              padding:14px 22px;text-align:center;font-size:.78rem;color:#94a3b8;
+              pointer-events:none;z-index:20;transition:opacity .4s;opacity:0}
+    #dialHint.show{opacity:1}
+    #tip{position:fixed;z-index:30;width:240px;background:rgba(10,15,28,.96);
+         border:1px solid #2d3748;border-left:3px solid #6366f1;border-radius:9px;
+         padding:10px 13px;pointer-events:none;opacity:0;transition:opacity .15s;
+         backdrop-filter:blur(8px)}
+    #tip h3{color:#a5b4fc;font-size:.8rem;margin-bottom:5px;padding-bottom:5px;
+            border-bottom:1px solid #1e293b}
+    #tip p{color:#94a3b8;font-size:.73rem;line-height:1.5;direction:rtl}
+    #loading{position:fixed;inset:0;background:#141b28;display:flex;flex-direction:column;
+             align-items:center;justify-content:center;z-index:100;transition:opacity .5s}
+    .spin{width:40px;height:40px;border:3px solid #1e293b;border-top-color:#6366f1;
+          border-radius:50%;animation:sp .8s linear infinite;margin-bottom:12px}
+    @keyframes sp{to{transform:rotate(360deg)}}
+    #loading p{color:#4a5568;font-size:.78rem}
+    #cursor{position:fixed;top:0;left:0;width:22px;height:22px;border:2px solid rgba(99,102,241,.7);
+            border-radius:50%;pointer-events:none;z-index:50;transition:transform .1s,border-color .1s;
+            transform:translate(-50%,-50%);display:none}
+    #cursor.dial{border-color:#f59e0b;transform:translate(-50%,-50%) scale(1.3)}
+    #cursor.dragging{background:rgba(245,158,11,.18)}
+  </style>
+</head>
+<body>
+<div id="loading"><div class="spin"></div><p>טוען פורופטר תלת-ממדי…</p></div>
+<div id="cursor"></div>
+
+<div id="ui">
+  <div>
+    <h1>👁 פורופטר — תלת-ממד אינטראקטיבי</h1>
+    <p class="sub">גרור רקע לסיבוב 360° • גרור חוגה לשינוי ערך • גלגל לזום</p>
+  </div>
+  <div class="btns">
+    <button class="btn" id="bFront">חזית</button>
+    <button class="btn" id="bSide">צד</button>
+    <button class="btn" id="bTop">עליון</button>
+    <button class="btn" id="bIso">איזו׳</button>
+    <button class="btn" id="bAuto">⟳ אוטו</button>
+    <button class="btn" id="bReset">↺ אפס</button>
+  </div>
+</div>
+
+<div id="tip"><h3 id="tTitle"></h3><p id="tDesc"></p></div>
+
+<div id="rxPanel">
+  <div class="rxSide">
+    <div class="rxLabel">עין ימין — OD</div>
+    <div class="rxValues">
+      <div class="rxItem"><div class="rxName">SPH</div><span class="rxVal sph" id="sph_R">+0.00</span></div>
+      <div class="rxItem"><div class="rxName">CYL</div><span class="rxVal cyl" id="cyl_R">0.00</span></div>
+      <div class="rxItem"><div class="rxName">Axis</div><span class="rxVal axis" id="axis_R">0°</span></div>
+    </div>
+  </div>
+  <div class="rxSide">
+    <div class="rxLabel">עין שמאל — OS</div>
+    <div class="rxValues">
+      <div class="rxItem"><div class="rxName">SPH</div><span class="rxVal sph" id="sph_L">+0.00</span></div>
+      <div class="rxItem"><div class="rxName">CYL</div><span class="rxVal cyl" id="cyl_L">0.00</span></div>
+      <div class="rxItem"><div class="rxName">Axis</div><span class="rxVal axis" id="axis_L">0°</span></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ── RENDERER ──────────────────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// ── SCENE ─────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x141b28);
+scene.fog = new THREE.FogExp2(0x141b28, 0.028);
+
+// ── CAMERA ────────────────────────────────────────
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 80);
+camera.position.set(2.2, 1.0, 6.2);
+
+// ── LIGHTS ────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+
+const sun = new THREE.DirectionalLight(0xfff8f0, 2.0);
+sun.position.set(4, 7, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 30;
+[-8,8].forEach(v => {
+  sun.shadow.camera.left = -v; sun.shadow.camera.right = v;
+  sun.shadow.camera.top = v; sun.shadow.camera.bottom = -v;
+});
+sun.shadow.camera.left = -8; sun.shadow.camera.right = 8;
+sun.shadow.camera.top = 8; sun.shadow.camera.bottom = -8;
+scene.add(sun);
+
+const fill = new THREE.DirectionalLight(0x8899cc, 0.5);
+fill.position.set(-4, 2, -3); scene.add(fill);
+const top = new THREE.DirectionalLight(0xccddff, 0.35);
+top.position.set(0, 8, 2); scene.add(top);
+const pt = new THREE.PointLight(0xffffff, 0.5, 20);
+pt.position.set(0, 5, 4); scene.add(pt);
+
+// ── CONTROLS ──────────────────────────────────────
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.055;
+controls.minDistance = 2.0;
+controls.maxDistance = 18;
+controls.target.set(0, 0.1, 0);
+controls.update();
+
+// ── MATERIALS (matte plastic, not metallic) ───────
+const M = {
+  housing:   new THREE.MeshStandardMaterial({ color:0x7a8090, roughness:.68, metalness:.04 }),
+  ring:      new THREE.MeshStandardMaterial({ color:0x9aa5b8, roughness:.55, metalness:.04 }),
+  ringBrt:   new THREE.MeshStandardMaterial({ color:0xb4bfce, roughness:.45, metalness:.05 }),
+  ringDark:  new THREE.MeshStandardMaterial({ color:0x5e6575, roughness:.72, metalness:.03 }),
+  dark:      new THREE.MeshStandardMaterial({ color:0x252a35, roughness:.80, metalness:.05 }),
+  aperture:  new THREE.MeshStandardMaterial({ color:0x040609, roughness:.9,  metalness:.0  }),
+  glass:     new THREE.MeshStandardMaterial({ color:0x0d2044, roughness:.05, metalness:.0, transparent:true, opacity:.60 }),
+  white:     new THREE.MeshStandardMaterial({ color:0xe8ecf2, roughness:.65, metalness:.0  }),
+  red:       new THREE.MeshStandardMaterial({ color:0xee3333, emissive:new THREE.Color(0x550000), roughness:.4 }),
+  green:     new THREE.MeshStandardMaterial({ color:0x22bb44, emissive:new THREE.Color(0x0a3015), roughness:.3 }),
+  amber:     new THREE.MeshStandardMaterial({ color:0xf59e0b, emissive:new THREE.Color(0x4a2f00), roughness:.35 }),
+  ground:    new THREE.MeshStandardMaterial({ color:0x0a0f1a, roughness:1.0, metalness:.0  }),
+};
+
+// ── HELPERS ───────────────────────────────────────
+function mesh(geo, mat, parent, pos=[0,0,0], rot=[0,0,0]) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...pos); m.rotation.set(...rot);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+
+function cylinderBetween(p1, p2, r, mat, parent) {
+  const dir = new THREE.Vector3().subVectors(p2, p1);
+  const len = dir.length();
+  const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(.5);
+  const m = mesh(new THREE.CylinderGeometry(r, r, len, 14), mat, parent);
+  m.position.copy(mid);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize());
+  return m;
+}
+
+function faceTicks(r, n, h, w, d, mat, parent, zOff=0) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const im = new THREE.InstancedMesh(geo, mat, n);
+  im.castShadow = false;
+  const mx = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) {
+    const a = (i/n)*Math.PI*2;
+    mx.makeRotationZ(a);
+    mx.setPosition(r*Math.cos(a-Math.PI/2), r*Math.sin(a-Math.PI/2), zOff);
+    im.setMatrixAt(i, mx);
+  }
+  im.instanceMatrix.needsUpdate = true;
+  parent.add(im);
+}
+
+function cylTicks(cy, r, n, h, mat, parent) {
+  const geo = new THREE.BoxGeometry(.013, h, .026);
+  const im = new THREE.InstancedMesh(geo, mat, n);
+  im.castShadow = false;
+  const mx = new THREE.Matrix4(), rot4 = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) {
+    const a = (i/n)*Math.PI*2;
+    rot4.makeRotationY(a);
+    mx.copy(rot4);
+    mx.setPosition(r*Math.cos(a), cy, r*Math.sin(a));
+    im.setMatrixAt(i, mx);
+  }
+  im.instanceMatrix.needsUpdate = true;
+  parent.add(im);
+}
+
+// ── DIAL STATE ────────────────────────────────────
+const dialGroups = {};
+const dialHitMeshes = [];
+const dialAngles = {
+  sph_L:0, sph_R:0,
+  axis_L:0, axis_R:0,
+  cyl_L:0, cyl_R:0,
+};
+
+// ── PART INFO ─────────────────────────────────────
+const INFO = {
+  sphRing:  { t:'חוגת SPH — ספירות', d:'גרור לסיבוב כדי לשנות את ערך ה-SPH (דיופטר ספירי). טווח: ±20 דיופטר, צעדים של 0.25Δ.', c:'#60a5fa' },
+  axisRing: { t:'חוגת ציר — Cylinder Axis', d:'גרור לסיבוב לכיוון ציר הצילינדר לתיקון אסטיגמציה. טווח 0°–180°.', c:'#fb7185' },
+  aperture: { t:'פתח הראייה', d:'הפתח האפל שדרכו המטופל מסתכל בלוח הבדיקה. בתוכו מסתובבות העדשות.', c:'#94a3b8' },
+  housing:  { t:'גוף המכשיר', d:'גוף האלומיניום המחזיק את כל מנגנוני העדשות.', c:'#94a3b8' },
+  cylKnob:  { t:'כפתור CYL — צילינדר', d:'גרור לסיבוב לשינוי עוצמת הצילינדר. טווח: 0 עד −6 דיופטר, צעדים של 0.25Δ.', c:'#f87171' },
+  auxDial:  { t:'חוגת עדשות עזר', d:'מכיל עדשות עזר: JCC, פינהול, פריזמות ועדשות ייעודיות.', c:'#a78bfa' },
+  bridge:   { t:'זרוע הגשר', d:'מחבר בין שתי מערכות הראייה. מכיל כפתורי PD ובועת פילוס.', c:'#60a5fa' },
+  bubble:   { t:'בועת פילוס', d:'הפורופטר חייב מפולס. הטיה קטנה גורמת לשגיאות במדידת ציר אסטיגמציה.', c:'#10b981' },
+  topMount: { t:'זרוע הנשיאה', d:'מחבר את הפורופטר לכיסא הבדיקה עם אפשרות כיוון בגובה ובזווית.', c:'#e2e8f0' },
+};
+
+// ── BUILD EYE (with dial groups) ──────────────────
+function buildEye(side, root) {
+  const sx = side === 'L' ? -0.92 : 0.92;
+  const out = side === 'L' ? -1 : 1;
+
+  // ── STATIC: housing ──
+  const h = mesh(new THREE.CylinderGeometry(.88,.88,.78,80), M.housing, root,
+    [sx,0,-.04],[Math.PI/2,0,0]);
+  h.userData.info = 'housing';
+
+  mesh(new THREE.CircleGeometry(.88,64), M.dark, root, [sx,0,-.43]);
+  mesh(new THREE.TorusGeometry(.88,.03,10,64), M.dark, root, [sx,0,-.44]);
+
+  // ── SPH DIAL GROUP ──
+  const sphG = new THREE.Group();
+  sphG.position.set(sx, 0, 0);
+  root.add(sphG);
+  dialGroups['sph_'+side] = sphG;
+
+  const sphTorus = new THREE.Mesh(new THREE.TorusGeometry(1.07,.145,28,120), M.ring);
+  sphTorus.position.set(0,0,.24);
+  sphTorus.castShadow = true;
+  sphTorus.userData.dial = 'sph_'+side;
+  sphTorus.userData.info = 'sphRing';
+  sphG.add(sphTorus);
+  dialHitMeshes.push(sphTorus);
+
+  const sphFace = new THREE.Mesh(new THREE.RingGeometry(.925,1.215,120), M.ringBrt);
+  sphFace.position.set(0,0,.39);
+  sphFace.castShadow = true;
+  sphFace.userData.dial = 'sph_'+side;
+  sphFace.userData.info = 'sphRing';
+  sphG.add(sphFace);
+  dialHitMeshes.push(sphFace);
+
+  faceTicks(1.07, 80, .046,.011,.12, M.ringDark, sphG, .40);
+  faceTicks(1.07, 20, .076,.020,.14, M.dark,     sphG, .40);
+
+  // static front face (covers inner)
+  mesh(new THREE.RingGeometry(0,.925,80), M.housing, root, [sx,0,.385]);
+
+  // ── AXIS DIAL GROUP ──
+  const axG = new THREE.Group();
+  axG.position.set(sx, 0, 0);
+  root.add(axG);
+  dialGroups['axis_'+side] = axG;
+
+  const axTorus = new THREE.Mesh(new THREE.TorusGeometry(.715,.10,22,90), M.ringBrt);
+  axTorus.position.set(0,0,.35);
+  axTorus.castShadow = true;
+  axTorus.userData.dial = 'axis_'+side;
+  axTorus.userData.info = 'axisRing';
+  axG.add(axTorus);
+  dialHitMeshes.push(axTorus);
+
+  const axFace = new THREE.Mesh(new THREE.RingGeometry(.615,.815,90), M.ring);
+  axFace.position.set(0,0,.395);
+  axFace.castShadow = true;
+  axFace.userData.dial = 'axis_'+side;
+  axFace.userData.info = 'axisRing';
+  axG.add(axFace);
+  dialHitMeshes.push(axFace);
+
+  faceTicks(.715, 90, .028,.007,.09, M.ringDark, axG, .40);
+
+  // axis indicator (red line + ball)
+  const indMesh = new THREE.Mesh(new THREE.CylinderGeometry(.016,.016,.08,8), M.red);
+  indMesh.position.set(0,.72,.40); axG.add(indMesh);
+  const indBall = new THREE.Mesh(new THREE.SphereGeometry(.025,8,8), M.red);
+  indBall.position.set(0,.72,.45); axG.add(indBall);
+
+  // static inner housing cover over axis
+  mesh(new THREE.RingGeometry(0,.615,64), M.housing, root, [sx,0,.395]);
+
+  // ── STATIC: dark inner + aperture ──
+  mesh(new THREE.TorusGeometry(.575,.07,12,60), M.dark, root, [sx,0,.36]);
+  mesh(new THREE.RingGeometry(0,.575,60), M.dark, root, [sx,0,.398]);
+
+  const ap = mesh(new THREE.CircleGeometry(.505,80), M.aperture, root, [sx,0,.41]);
+  ap.userData.info = 'aperture';
+  const gl = mesh(new THREE.CircleGeometry(.44,80), M.glass, root, [sx,0,.415]);
+  gl.userData.info = 'aperture';
+
+  // lens reflection highlight
+  const hlMat = new THREE.MeshStandardMaterial({
+    color:0x1a3a7a, emissive:new THREE.Color(0x0a1a44),
+    emissiveIntensity:.25, transparent:true, opacity:.25
+  });
+  const hl = new THREE.Mesh(new THREE.CircleGeometry(.22,32), hlMat);
+  hl.scale.set(1.7,1,1);
+  hl.position.set(sx - out*.07, .09, .426);
+  root.add(hl);
+
+  // ── AUX DIAL (swing-arm) — static visual ──
+  const asx = sx + out*.60, asy = .30;
+  cylinderBetween(
+    new THREE.Vector3(sx + out*.20, .58, .38),
+    new THREE.Vector3(asx, asy, .38), .024, M.ring, root
+  );
+  const auxD = mesh(new THREE.TorusGeometry(.255,.065,16,60), M.ring, root, [asx,asy,.38]);
+  auxD.userData.info = 'auxDial';
+  mesh(new THREE.RingGeometry(0,.19,48), M.housing, root, [asx,asy,.445]);
+  mesh(new THREE.CircleGeometry(.155,48), M.aperture, root, [asx,asy,.45]);
+  mesh(new THREE.CylinderGeometry(.032,.024,.14,10), M.ring, root, [asx-out*.02,.56,.43]);
+  mesh(new THREE.SphereGeometry(.046,10,10), M.ringBrt, root, [asx-out*.02,.64,.43]);
+
+  // ── AUX SELECTION KNOB ──
+  mesh(new THREE.CylinderGeometry(.13,.115,.15,26), M.ring, root,
+    [sx+out*1.13,.48,.03],[0,0,Math.PI/2]);
+  cylTicks(0, .13, 18, .15, M.ringDark, (() => {
+    const g = new THREE.Group();
+    g.position.set(sx+out*1.13, .48, .03);
+    root.add(g); return g;
+  })());
+
+  // ── PRISM KNOB ──
+  mesh(new THREE.CylinderGeometry(.10,.088,.09,18), M.ring, root,
+    [sx-out*.54,.00,.44],[Math.PI/2,0,0]);
+
+  // ── SPH display ──
+  mesh(new THREE.BoxGeometry(.24,.13,.04), M.white, root, [sx+out*1.12,-.03,.18]);
+
+  // ── CYL DIAL GROUP ──
+  const cylG = new THREE.Group();
+  cylG.position.set(sx, -1.08, .22);
+  root.add(cylG);
+  dialGroups['cyl_'+side] = cylG;
+
+  const cylBody = new THREE.Mesh(new THREE.CylinderGeometry(.175,.158,.24,36), M.ring);
+  cylBody.castShadow = true;
+  cylBody.userData.dial = 'cyl_'+side;
+  cylBody.userData.info = 'cylKnob';
+  cylG.add(cylBody);
+  dialHitMeshes.push(cylBody);
+
+  cylTicks(0, .175, 28, .24, M.ringDark, cylG);
+
+  const cylCap = new THREE.Mesh(new THREE.CylinderGeometry(.115,.115,.022,24), M.ringBrt);
+  cylCap.position.set(0,.12,0);
+  cylCap.userData.dial = 'cyl_'+side;
+  cylG.add(cylCap);
+  dialHitMeshes.push(cylCap);
+
+  mesh(new THREE.CylinderGeometry(.08,.08,.18,14), M.housing, root, [sx,-.95,.22]);
+
+  // ── AXIS display ──
+  mesh(new THREE.BoxGeometry(.24,.11,.034), M.white, root, [sx+out*.50,-1.00,.30]);
+}
+
+// ── BRIDGE ────────────────────────────────────────
+function buildBridge(root) {
+  const br = mesh(new THREE.BoxGeometry(3.42,.42,.30), M.housing, root, [0,1.38,0]);
+  br.userData.info = 'bridge';
+  mesh(new THREE.BoxGeometry(3.40,.055,.022), M.ring, root, [0,1.57,.16]);
+  mesh(new THREE.BoxGeometry(3.40,.055,.022), M.ring, root, [0,1.19,.16]);
+  [-1.70,1.70].forEach(x => mesh(new THREE.BoxGeometry(.055,.42,.022), M.ring, root, [x,1.38,.16]));
+
+  [-0.58,0.58].forEach(x => {
+    mesh(new THREE.CylinderGeometry(.10,.090,.22,24), M.ring, root, [x,1.62,.05]);
+    mesh(new THREE.CylinderGeometry(.075,.075,.022,20), M.ringBrt, root, [x,1.74,.05]);
+  });
+
+  [-0.20,0.20].forEach(x => mesh(new THREE.BoxGeometry(.24,.11,.022), M.white, root, [x,1.38,.16]));
+
+  [-1.63,1.63].forEach(x => {
+    mesh(new THREE.CylinderGeometry(.115,.10,.12,22), M.ring, root, [x,1.38,.06]);
+  });
+
+  const bb = mesh(new THREE.BoxGeometry(.34,.13,.05),
+    new THREE.MeshStandardMaterial({color:0x0a1a0a,roughness:.6}),
+    root, [.60,1.38,.165]);
+  bb.userData.info = 'bubble';
+  mesh(new THREE.BoxGeometry(.30,.09,.018),
+    new THREE.MeshStandardMaterial({color:0x22cc44,emissive:new THREE.Color(0x0a3015),roughness:.2,transparent:true,opacity:.82}),
+    root, [.60,1.38,.188]);
+  mesh(new THREE.SphereGeometry(.028,10,10), M.green, root, [.60,1.38,.21]);
+
+  mesh(new THREE.BoxGeometry(.19,.32,.22), M.ring, root, [-1.85,1.38,0]);
+  mesh(new THREE.CylinderGeometry(.08,.07,.10,14), M.ring, root, [-1.97,1.38,0],[0,0,Math.PI/2]);
+}
+
+// ── TOP MOUNT ─────────────────────────────────────
+function buildTop(root) {
+  mesh(new THREE.CylinderGeometry(.092,.092,.92,16), M.ring, root, [0,2.12,.0]);
+  mesh(new THREE.BoxGeometry(.04,.90,.04), M.dark, root, [0,2.12,.09]);
+  const bk = mesh(new THREE.BoxGeometry(.92,.32,.30), M.ring, root, [0,2.70,.0]);
+  bk.userData.info = 'topMount';
+  mesh(new THREE.BoxGeometry(.90,.055,.022), M.ringBrt, root, [0,2.845,.16]);
+  [-0.28,0.28].forEach(x => {
+    mesh(new THREE.CylinderGeometry(.092,.092,.18,20), M.ring, root, [x,2.88,.0]);
+    mesh(new THREE.CylinderGeometry(.07,.07,.022,16), M.ringBrt, root, [x,2.98,.0]);
+  });
+  mesh(new THREE.CylinderGeometry(.10,.09,.10,18), M.ring, root, [.54,2.70,.0],[0,0,Math.PI/2]);
+  mesh(new THREE.BoxGeometry(.54,.17,.24),
+    new THREE.MeshStandardMaterial({color:0x1a1a22,roughness:.7}),
+    root, [0,2.44,.0]);
+}
+
+// ── CONNECTORS ────────────────────────────────────
+function buildConnectors(root) {
+  [[-0.92],[0.92]].forEach(([x]) => {
+    cylinderBetween(new THREE.Vector3(x,.88,.05), new THREE.Vector3(x*.82,1.17,.05), .095, M.ring, root);
+    mesh(new THREE.SphereGeometry(.118,16,16), M.ring, root, [x*.82,1.17,.05]);
+    mesh(new THREE.SphereGeometry(.118,16,16), M.ring, root, [x,.88,.05]);
+    cylinderBetween(
+      new THREE.Vector3(x*.82,1.17,.05),
+      new THREE.Vector3(x*.82,1.17,.05),
+      .09, M.ring, root
+    );
+  });
+}
+
+// ── ASSEMBLE ──────────────────────────────────────
+mesh(new THREE.PlaneGeometry(30,30), M.ground, scene, [0,-2.8,0],[-Math.PI/2,0,0]).receiveShadow = true;
+
+const root = new THREE.Group();
+scene.add(root);
+buildEye('L', root);
+buildEye('R', root);
+buildBridge(root);
+buildTop(root);
+buildConnectors(root);
+
+// forehead rest
+mesh(new THREE.BoxGeometry(.60,.10,.06), M.ring, root, [0,-1.32,.28]);
+mesh(new THREE.CylinderGeometry(.088,.077,.13,16), M.ring, root, [0,-1.40,.28]);
+
+// ── INTERACTION ───────────────────────────────────
+const ray = new THREE.Raycaster();
+const mouse2 = new THREE.Vector2();
+const cur = document.getElementById('cursor');
+cur.style.display = 'block';
+
+let activeDial = null;
+let lastMouseX = 0;
+let lastMouseY = 0;
+
+function getMouseNDC(e) {
+  return new THREE.Vector2(
+    (e.clientX / innerWidth)  *  2 - 1,
+    -(e.clientY / innerHeight) * 2 + 1
+  );
+}
+
+function snapTo(v, step) { return Math.round(v / step) * step; }
+
+function fmtD(v) {
+  return (v >= 0 ? '+' : '') + v.toFixed(2);
+}
+
+function updateRx() {
+  ['L','R'].forEach(side => {
+    // SPH: each 18° = 1D
+    const sph = Math.max(-20, Math.min(20,
+      snapTo(-dialGroups['sph_'+side].rotation.z / (Math.PI/18), .25)
+    ));
+    // CYL: each 60° = 1D
+    const cyl = Math.max(-6, Math.min(0,
+      snapTo(-dialGroups['cyl_'+side].rotation.y / (Math.PI/60), .25)
+    ));
+    // Axis: 2° rotation = 1° axis
+    const axRaw = ((-dialGroups['axis_'+side].rotation.z * 180 / Math.PI) / 2 % 180 + 180) % 180;
+    const axis = Math.round(axRaw);
+
+    document.getElementById('sph_'+side).textContent = fmtD(sph);
+    document.getElementById('cyl_'+side).textContent = fmtD(cyl);
+    document.getElementById('axis_'+side).textContent = axis + '°';
+  });
+}
+
+renderer.domElement.addEventListener('pointermove', e => {
+  cur.style.left = e.clientX + 'px';
+  cur.style.top  = e.clientY + 'px';
+
+  if (activeDial) {
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    const g = dialGroups[activeDial];
+    if (activeDial.startsWith('cyl')) {
+      g.rotation.y += dx * 0.014;
+    } else {
+      // use whichever axis moved more
+      g.rotation.z -= (Math.abs(dx) >= Math.abs(dy) ? dx : -dy) * 0.014;
+    }
+    updateRx();
+    cur.classList.add('dragging');
+    return;
+  }
+
+  // hover detection
+  const ndc = getMouseNDC(e);
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(dialHitMeshes, false);
+  if (hits.length && hits[0].object.userData.dial) {
+    cur.classList.add('dial');
+    cur.classList.remove('dragging');
+    document.body.style.cursor = 'none';
+  } else {
+    cur.classList.remove('dial','dragging');
+    document.body.style.cursor = 'none';
+  }
+});
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  const ndc = getMouseNDC(e);
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(dialHitMeshes, false);
+  if (hits.length && hits[0].object.userData.dial) {
+    activeDial = hits[0].object.userData.dial;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    controls.enabled = false;
+    renderer.domElement.setPointerCapture(e.pointerId);
+    cur.classList.add('dial','dragging');
+  }
+});
+
+renderer.domElement.addEventListener('pointerup', e => {
+  if (activeDial) {
+    activeDial = null;
+    controls.enabled = true;
+    cur.classList.remove('dragging');
+    try { renderer.domElement.releasePointerCapture(e.pointerId); } catch(_) {}
+  }
+});
+
+// ── TOOLTIP ───────────────────────────────────────
+const infoMeshes = [];
+root.traverse(o => { if (o.isMesh && o.userData.info) infoMeshes.push(o); });
+
+const tip = document.getElementById('tip');
+const tTitle = document.getElementById('tTitle');
+const tDesc = document.getElementById('tDesc');
+let tipTimer;
+
+addEventListener('mousemove', e => {
+  if (activeDial) { tip.style.opacity='0'; return; }
+  let lx = e.clientX + 22, ly = e.clientY + 14;
+  if (lx + 250 > innerWidth) lx = e.clientX - 252;
+  if (ly + 120 > innerHeight) ly = e.clientY - 108;
+  tip.style.left = lx+'px'; tip.style.top = ly+'px';
+
+  const ndc = getMouseNDC(e);
+  ray.setFromCamera(ndc, camera);
+  const all = [...dialHitMeshes, ...infoMeshes];
+  const hits = ray.intersectObjects(all, false);
+  const infoKey = hits.length && (hits[0].object.userData.info || null);
+  if (infoKey && INFO[infoKey]) {
+    tTitle.textContent = INFO[infoKey].t;
+    tDesc.textContent  = INFO[infoKey].d;
+    tip.style.borderLeftColor = INFO[infoKey].c || '#6366f1';
+    tip.style.opacity = '1';
+    clearTimeout(tipTimer);
+  } else {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => { tip.style.opacity = '0'; }, 180);
+  }
+});
+
+// ── CAMERA PRESETS ────────────────────────────────
+function flyTo(px, py, pz, tx=0, ty=.1, tz=0, ms=820) {
+  const sp = camera.position.clone(), st = controls.target.clone();
+  const ep = new THREE.Vector3(px,py,pz), et = new THREE.Vector3(tx,ty,tz);
+  const t0 = performance.now();
+  (function step(now) {
+    const raw = Math.min((now-t0)/ms, 1);
+    const t = raw<.5 ? 2*raw*raw : -1+(4-2*raw)*raw;
+    camera.position.lerpVectors(sp, ep, t);
+    controls.target.lerpVectors(st, et, t);
+    controls.update();
+    if (raw<1) requestAnimationFrame(step);
+  })(t0);
+}
+
+document.getElementById('bFront').onclick = () => flyTo(0,.3,6.8);
+document.getElementById('bSide').onclick  = () => flyTo(6.8,.2,0);
+document.getElementById('bTop').onclick   = () => flyTo(0,7.0,.8,0,0,0);
+document.getElementById('bIso').onclick   = () => flyTo(2.8,1.6,5.2);
+
+let autoRot = false;
+document.getElementById('bAuto').onclick = () => {
+  autoRot = !autoRot;
+  document.getElementById('bAuto').classList.toggle('active', autoRot);
+};
+controls.addEventListener('start', () => {
+  if (autoRot) { autoRot = false; document.getElementById('bAuto').classList.remove('active'); }
+});
+
+document.getElementById('bReset').onclick = () => {
+  ['L','R'].forEach(side => {
+    dialGroups['sph_'+side].rotation.z = 0;
+    dialGroups['axis_'+side].rotation.z = 0;
+    dialGroups['cyl_'+side].rotation.y = 0;
+  });
+  updateRx();
+};
+
+// ── RESIZE ────────────────────────────────────────
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ── ANIMATE ───────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  if (autoRot) root.rotation.y += .004;
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+setTimeout(() => {
+  const l = document.getElementById('loading');
+  l.style.opacity = '0';
+  setTimeout(() => l.remove(), 550);
+}, 250);
+</script>
+</body>
+</html>
